@@ -1,3 +1,8 @@
+# Road to the League 1.2.3
+
+- Raises the daily reward-paying exhibition allowance from three to ten. Practice and friendlies remain unpaid.
+- Scales exhibition win/loss rewards by the team’s league, from $300/$75 in High School to $700/$175 in Pro.
+
 # Road to the League 1.2.2
 
 - Watch games play by play on an animated field, with down markers, recorded scores, adjustable speed, and a next-drive button.

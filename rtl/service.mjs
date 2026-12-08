@@ -2,7 +2,7 @@ import {createHmac, randomUUID} from 'node:crypto';
 import {attributes, identity, identityName, catalogSize, combinedStats, copyRating, values, random, fromTier, rollPlayer, clamp, rosterCounts} from './catalog.mjs';
 import {available, DEFAULT_PLAN, ENGINE_VERSION, passMix, roles, roleLabels, starterConflict, recommended, repairDepth, roleRating, unitRatings, gameInput, simulateGame} from './engine.mjs';
 import {centralDay, centralTime, dayOffset, weekKey, weekSlots, leagues, regularSchedule, standings, nextBracket, placements,
-  npcTeam, makeFranchise, trainingTerms, duration, upgradeCost, npcPlan, payouts} from './league.mjs';
+  npcTeam, makeFranchise, trainingTerms, duration, upgradeCost, npcPlan, payouts, paidExhibitionLimit, exhibitionRewards} from './league.mjs';
 import {gameStakes,kickoffAbsences,matchupNotes} from './gameday.mjs';
 import {createDraft,draftTurnFor,draftTurn,draftView,draftQueueLimit,packPrices} from './draft.mjs';
 
@@ -233,7 +233,7 @@ export class LeagueService {
       reserveNext:reserve.length===RESERVED_LIMIT?reserve.at(-1).id:null,
       packs:packs.map(packView),packNext, extraTraining:extraTraining.filter(copy=>copy?.owner===id&&copy.training).map(playerView),
       dailyRecruit:{pack:team.dailyRecruit?.day===day?team.dailyRecruit:null,resetsAt:centralTime(dayOffset(day,1),0)},
-      exhibition:exhibition?.day===day?exhibition.used:0,serverTime:at,
+      exhibition:exhibition?.day===day?exhibition.used:0,exhibitionLimit:paidExhibitionLimit,serverTime:at,
       opponents:opponents.filter(Boolean).map(publicTeam)};
   }
   async packs(uid,after){
@@ -1013,13 +1013,14 @@ export class LeagueService {
     }
   }
   async exhibitions(uid){
-    const [reports,incoming,outgoing,daily]=await Promise.all([
+    const [reports,incoming,outgoing,daily,team]=await Promise.all([
       this.repo.query('reports',[['participants','array-contains',uid],['type','==','exhibition']],[['at','desc']],20),
       this.repo.query('challenges',[['target','==',uid]],[['at','desc']],15),
       this.repo.query('challenges',[['source','==',uid]],[['at','desc']],15),
-      this.repo.get('allowances/'+uid)
+      this.repo.get('allowances/'+uid),this.team(uid)
     ]);
-    return {reports:reports.map(({id,teams,at,score,paid})=>({id,teams,at,score,paid})),incoming,outgoing,used:daily?.day===centralDay(this.now())?daily.used:0};
+    return {reports:reports.map(({id,teams,at,score,paid})=>({id,teams,at,score,paid})),incoming,outgoing,used:daily?.day===centralDay(this.now())?daily.used:0,
+      limit:paidExhibitionLimit,rewards:exhibitionRewards(team?.level)};
   }
   async challenge(uid,target,nonce){
     requireGame(idValid(target)&&idValid(nonce)&&uid!==target,'Choose another human franchise.');
@@ -1069,7 +1070,7 @@ export class LeagueService {
       }else{
         const saved=mode==='paid'?await tx.get('allowances/'+uid):null;
         const allowance=saved?.day===day?saved:{id:uid,day,used:0};
-        requireGame(mode!=='paid'||allowance.used<3,'All three paid exhibitions for today have been used.');
+        requireGame(mode!=='paid'||allowance.used<paidExhibitionLimit,`All ${paidExhibitionLimit} paid exhibitions for today have been used.`);
         if(!search||searchRating!==player.ratings.overall){
           searchRating=player.ratings.overall;
           search=this.exhibitionOpponents(player,mode==='practice');
@@ -1085,7 +1086,7 @@ export class LeagueService {
       }
       await this.gate(tx,opponent.id,at);
       const input=[gameInput(player,at,true),gameInput(opponent,at,true)];
-      old={id:key,seed:this.seed(key),input,engine:ENGINE_VERSION,lockedAt:at,owner:uid,paid:mode==='paid',type:'exhibition',status:'pending'};
+      old={id:key,seed:this.seed(key),input,engine:ENGINE_VERSION,lockedAt:at,owner:uid,paid:mode==='paid',...(mode==='paid'?{rewards:exhibitionRewards(player.level)}:{}),type:'exhibition',status:'pending'};
       tx.set('snapshots/'+key,old);
       return old;
     });
@@ -1108,7 +1109,9 @@ export class LeagueService {
       if(snapshot.paid){
         const team=await tx.get(teamPath(snapshot.owner));
         const win=participants[result.winner]===team.id;
-        transactionEntry(tx,team,win?300:75,'Daily exhibition',key,at);
+        // Preserve the quoted reward on retries, including games started on the prior release.
+        const {win:winPay,loss:lossPay}=snapshot.rewards||exhibitionRewards(0);
+        transactionEntry(tx,team,win?winPay:lossPay,'Daily exhibition',key,at);
         tx.set(teamPath(team.id),team);
       }
       return {id:key,score:result.score,paid:snapshot.paid};

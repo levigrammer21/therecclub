@@ -1,5 +1,5 @@
 import {RTL_API} from './backend-config.mjs';
-import {VERSION,rarities,amounts,catalogSize,positions,groups,attributes,identity,identityName,combinedStats,attributeName,copyRating,values,packOdds} from './catalog.mjs?v=1.2.2';
+import {VERSION,rarities,amounts,catalogSize,positions,groups,attributes,identity,identityName,combinedStats,attributeName,copyRating,values,packOdds} from './catalog.mjs?v=1.2.3';
 import {depthUnits,roles,roleLabels,roleRating,starterConflict,PLAN_GROUPS,DEFAULT_PLAN,passDepths,passMix,counters,available} from './engine.mjs?v=1.2.2';
 import {leagues,roundName,trainingTerms,upgradeCost,ZONE} from './league.mjs';
 import {emblem,logoNames,portrait} from './art.mjs';
@@ -220,7 +220,7 @@ export async function mountRTL(host,{store,active,go,call:override}){
         tile('Packs',waiting?`${waiting} pack${waiting===1?'':'s'} ready`:'Buy league packs with franchise cash',btn('Packs','nav','packs'))+
         tile('Season draft',team.latestDraft?'Review your latest season draft':'Three rounds after the season ends',btn('Draft room','nav','draft'))+
         dailyRecruitRow()+
-        tile('Daily exhibitions',`${3-exhibition} paid games remaining`,btn('Play','nav','exhibition','primary')))} </div>`+
+        tile('Daily exhibitions',`${Math.max(0,(data.exhibitionLimit??3)-exhibition)} paid games remaining`,btn('Play','nav','exhibition','primary')))} </div>`+
       panel(head('Recent games','',btn('Game center','nav','games'))+(recent.length?recent.slice(0,5).map(f=>scoreRow(f,opponents,team.id)).join(''):'<p class="rtl-muted">Official games will appear here after kickoff.</p>'));
   }
   function roster(){
@@ -613,10 +613,11 @@ export async function mountRTL(host,{store,active,go,call:override}){
   }
   function exhibition(){
     const x=detail,t=data.team, others=clubs.filter(c=>!c.npc&&c.id!==t.id);
+    const limit=x.limit??3, {win,loss}=x.rewards??{win:300,loss:75};
     return head('Exhibitions','Experiment with your lineup and game plan any day.')+
-      `<div class="rtl-grid">${panel(head('Random matchup',`${3-x.used} of 3 paid games left today`)+
-      '<p class="rtl-muted">Earn $300 for a win or $75 for a loss. Allowance resets at midnight Central time.</p>'+
-      `<div class="rtl-row">${btn('Play for rewards','exhibit','paid','primary',x.used>=3)}${btn('Practice game','exhibit','practice')}</div>`)}${panel(head('Challenge a manager','Friendlies are played when the other manager accepts.')+
+      `<div class="rtl-grid">${panel(head('Random matchup',`${Math.max(0,limit-x.used)} of ${limit} paid games left today`)+
+      `<p class="rtl-muted">Your league pays $${win} for a win or $${loss} for a loss. Paid games reset at midnight Central time.</p>`+
+      `<div class="rtl-row">${btn('Play for rewards','exhibit','paid','primary',x.used>=limit)}${btn('Practice game','exhibit','practice')}</div>`)}${panel(head('Challenge a manager','Friendlies are played when the other manager accepts.')+
        (others.length?`<form data-form="challenge" class="rtl-form">${field('Human franchise',select('target',others.map(c=>[c.id,c.city+' '+c.name])))}<div>${submit('Send challenge')}</div></form>`:'<p class="rtl-muted">Other human franchises will appear here once they are founded.</p>'))}</div>`+
       panel(head('Challenges')+(x.incoming.length||x.outgoing.length?[...x.incoming,...x.outgoing].map(c=>tile(esc(c.source===t.id?'To '+c.targetName:'From '+c.sourceName),esc(c.status)+' · '+date(c.at),c.game?btn('Watch game','watch',c.game):c.target===t.id&&c.status==='pending'?`<div class="rtl-row">${btn('Accept','accept',c.id,'primary')}${btn('Decline','decline',c.id)}</div>`:'')).join(''):'<p class="rtl-muted">No challenges yet.</p>'))+
       panel(head('Exhibition games',x.reports.some(resultIsHidden)?'Score hidden for unwatched games':t.exhibitionRecord?t.exhibitionRecord.wins+' wins · '+t.exhibitionRecord.losses+' losses':'No games played yet')+x.reports.map(r=>scoreRow(r,names(),t.id)).join(''));

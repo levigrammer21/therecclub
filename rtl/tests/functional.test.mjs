@@ -504,20 +504,41 @@ test('Exhibitions are limited by Central day, retries pay once, friendlies requi
   const {api,time,repo}=await setup(['alpha','beta','gamma'],3);
   const g=await api.exhibition('alpha',{mode:'paid',nonce:'paid-1'});
   assert.equal((await api.exhibition('alpha',{mode:'paid',nonce:'paid-1'})).id,g.id);
-  await api.exhibition('alpha',{mode:'paid',nonce:'paid-2'});
-  await api.exhibition('alpha',{mode:'paid',nonce:'paid-3'});
-  await assert.rejects(api.exhibition('alpha',{mode:'paid',nonce:'paid-4'}),/three paid/);
+  for(let i=2;i<=9;i++)await api.exhibition('alpha',{mode:'paid',nonce:'paid-'+i});
+  const lastSlot=await Promise.allSettled(['paid-10','paid-11'].map(nonce=>api.exhibition('alpha',{mode:'paid',nonce})));
+  assert.equal(lastSlot.filter(r=>r.status==='fulfilled').length,1);
+  assert.match(lastSlot.find(r=>r.status==='rejected').reason.message,/10 paid/);
+  await assert.rejects(api.exhibition('alpha',{mode:'paid',nonce:'paid-12'}),/10 paid/);
   await api.exhibition('alpha',{mode:'practice',nonce:'practice'});
-  assert.equal((await api.exhibitions('alpha')).used,3);
+  assert.equal((await api.exhibitions('alpha')).used,10);
+  assert.equal((await api.exhibitions('alpha')).limit,10);
+  assert.equal((await api.overview('alpha')).exhibitionLimit,10);
   const c=await api.challenge('alpha','beta','challenge');
   await assert.rejects(api.exhibition('gamma',{mode:'accept',challenge:c.id,nonce:'wrong'}),/no longer pending/);
   const friendly=await api.exhibition('beta',{mode:'accept',challenge:c.id,nonce:'yes'});
   await assert.rejects(api.report('gamma',friendly.id),/not available/);
   assert((await api.report('alpha',friendly.id)).events.length>100);
-  assert.equal((await repo.query('ledger',[['owner','==','alpha'],['kind','==','Daily exhibition']])).length,3);
+  assert.equal((await repo.query('ledger',[['owner','==','alpha'],['kind','==','Daily exhibition']])).length,10);
   time.value=centralTime(dayOffset(centralDay(time.value),1),0);
   assert.equal((await api.exhibitions('alpha')).used,0);
   assert.equal((await api.team('alpha')).active.some(c=>c.energy),false);
+});
+test('Paid exhibitions award the advertised amounts for the club’s own league',async()=>{
+  const {api,repo}=await setup(['alpha','beta'],2);
+  const expected=[[300,75],[400,100],[500,125],[600,150],[700,175]];
+  for(const [level,[win,loss]] of expected.entries()){
+    await repo.transaction(async tx=>{
+      const team=await tx.get('franchises/alpha');
+      tx.set('franchises/alpha',{...team,level});
+    });
+    const info=await api.exhibitions('alpha');
+    assert.deepEqual(info.rewards,{win,loss});
+    const before=(await api.team('alpha')).balance;
+    const game=await api.exhibition('alpha',{mode:'paid',nonce:'tier-'+level});
+    const report=await api.report('alpha',game.id);
+    assert.equal((await api.team('alpha')).balance-before,report.score[0]>report.score[1]?win:loss);
+    assert.deepEqual((await repo.get('snapshots/'+game.id)).rewards,{win,loss});
+  }
 });
 test('A recipient cannot accept someone else’s completed challenge using its snapshot ID',async()=>{
   const {api}=await setup(['alpha','beta','gamma']);

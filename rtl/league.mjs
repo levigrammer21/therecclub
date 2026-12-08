@@ -3,6 +3,12 @@ import {DEFAULT_PLAN, recommended, unitRatings} from './engine.mjs';
 
 export const leagues=['High School','Division III','Division II','Division I','Pro'];
 export const payouts=[[1000,250],[1250,315],[1500,375],[1750,440],[2000,500]];
+export const paidExhibitionLimit=10;
+const exhibitionPayouts=[[300,75],[400,100],[500,125],[600,150],[700,175]];
+export const exhibitionRewards=level=>{
+  const [win,loss]=exhibitionPayouts[level]||exhibitionPayouts[0];
+  return {win,loss};
+};
 export const ZONE='America/Chicago';
 const formatter=new Intl.DateTimeFormat('en-US',{timeZone:ZONE,year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',second:'2-digit',hourCycle:'h23'});
 const parts=now=>Object.fromEntries(formatter.formatToParts(now).filter(p=>p.type!=='literal').map(p=>[p.type,Number(p.value)]));
